@@ -66,10 +66,18 @@ import {
   renderAdminPreorderStock,
   preorderActions
 } from "./preorder.js";
+import {
+  initPWA,
+  updateNavBadges,
+  renderPromoPage,
+  checkSharedProductLink,
+  promoActions
+} from "./promo.js";
 
 state.activeBottomTab = 'home';
 state.adConfig = { enabled: false, imageData: '' };
 state.adDismissedThisLoad = false;
+state.lastOpenedProductId = null;
 
 function maybeShowPopupAd() {
   const modal = document.getElementById('popup-ad-modal');
@@ -90,6 +98,7 @@ function syncBottomTabUI(tab) {
   const views = {
     home: document.getElementById('tab-view-home'),
     preorder: document.getElementById('tab-view-preorder'),
+    promo: document.getElementById('tab-view-promo'),
     orders: document.getElementById('tab-view-orders'),
     me: document.getElementById('tab-view-me')
   };
@@ -97,21 +106,23 @@ function syncBottomTabUI(tab) {
     if (el) el.classList.toggle('hidden', k !== tab);
   });
 
-  ['home', 'preorder', 'orders', 'me'].forEach(k => {
+  ['home', 'preorder', 'promo', 'orders', 'me'].forEach(k => {
     const btn = document.getElementById('bnav-' + k);
     if (!btn) return;
     const active = k === tab;
     btn.className = active
-      ? 'flex flex-col items-center justify-center gap-0.5 py-1.5 text-orange-600 font-semibold transition'
-      : 'flex flex-col items-center justify-center gap-0.5 py-1.5 text-slate-400 hover:text-slate-600 transition';
+      ? 'relative flex flex-col items-center justify-center gap-0.5 py-1.5 text-orange-600 font-semibold transition'
+      : 'relative flex flex-col items-center justify-center gap-0.5 py-1.5 text-slate-400 hover:text-slate-600 transition';
   });
 
+  // แสดงตะกร้าหน้าหลักได้ทั้งตอนอยู่หน้าหลักและหน้าโปรโมชั่น (เผื่อหยิบ Flash Sale / โปรพ่วง)
   const cartBar = document.getElementById('cart-bar');
-  if (cartBar && tab !== 'home') cartBar.classList.add('hidden');
+  if (cartBar && tab !== 'home' && tab !== 'promo') cartBar.classList.add('hidden');
   else updateCartBar();
   updatePreorderCartBar();
 
   if (tab === 'preorder') renderPreorderStore();
+  if (tab === 'promo') renderPromoPage();
   if (tab === 'orders') {
     renderMyOrders();
     renderAllCalendars();
@@ -136,6 +147,7 @@ function syncBottomTabUI(tab) {
     document.getElementById('me-tab-guest-box')?.classList.toggle('hidden', !!state.user);
     document.getElementById('me-tab-member-box')?.classList.toggle('hidden', !state.user);
   }
+  updateNavBadges();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
@@ -151,7 +163,15 @@ window.app = {
   ...growthActions,
   ...extrasActions,
   ...preorderActions,
+  ...promoActions,
   renderAdminChatList: renderAdminChatUI,
+  openProductModal(prodId) {
+    state.lastOpenedProductId = prodId;
+    engagementActions.openProductModal.call(this, prodId);
+  },
+  shareCurrentProduct() {
+    if (state.lastOpenedProductId) this.shareProduct(state.lastOpenedProductId);
+  },
   closePopupAd() {
     state.adDismissedThisLoad = true;
     document.getElementById('popup-ad-modal')?.classList.add('hidden');
@@ -201,7 +221,8 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// ---------- เริ่มการทำงาน Real-time Listeners ----------
+// ---------- เริ่มการทำงาน PWA & Real-time Listeners ----------
+initPWA();
 applyShopTheme(state.settings.theme);
 subscribeDailyStats(state.currentDateKey);
 subscribeLeaderboard(getMonthKey(state.currentDateKey));
@@ -227,6 +248,8 @@ setInterval(() => {
     subscribeDailyStats(nowKey);
     if (nextMonth !== prevMonth) subscribeLeaderboard(nextMonth);
     renderAllCalendars();
+    renderPromoPage();
+    updateNavBadges();
   }
   updateLiveAvailabilityUI();
   tickFlashSaleCountdown();
@@ -239,6 +262,19 @@ onSnapshot(doc(db, 'settings', 'ad'), (snap) => {
     : { enabled: false, imageData: '' };
   applyAdSettingsToUI();
   maybeShowPopupAd();
+});
+
+// ฟังโค้ดส่วนลดสาธารณะ (แสดงในหน้าโปรโมชั่น + หลังบ้าน)
+onSnapshot(collection(db, 'coupons'), (snap) => {
+  const list = snap.docs
+    .map(d => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  state.publicCoupons = list;
+  renderPromoPage();
+  if (state.isAdmin) {
+    state.coupons = list;
+    renderAdminCoupons();
+  }
 });
 
 onSnapshot(doc(db, 'settings', 'integrations'), (snap) => {
@@ -291,7 +327,8 @@ onSnapshot(doc(db, 'settings', 'shop'), (snap) => {
       categories: Array.isArray(data.categories) && data.categories.length > 0 ? data.categories : state.settings.categories,
       macroCategories: Array.isArray(data.macroCategories) && data.macroCategories.length > 0 ? data.macroCategories : state.settings.macroCategories,
       preorderCategories: Array.isArray(data.preorderCategories) ? data.preorderCategories : [],
-      preorderShopCloseTimes: data.preorderShopCloseTimes && typeof data.preorderShopCloseTimes === 'object' ? data.preorderShopCloseTimes : {}
+      preorderShopCloseTimes: data.preorderShopCloseTimes && typeof data.preorderShopCloseTimes === 'object' ? data.preorderShopCloseTimes : {},
+      customPromos: Array.isArray(data.customPromos) ? data.customPromos : []
     };
   }
   applySettingsToUI();
@@ -301,6 +338,8 @@ onSnapshot(doc(db, 'settings', 'shop'), (snap) => {
   renderAdminCategories();
   renderPreorderStore();
   renderAdminPreorderStock();
+  renderPromoPage();
+  updateNavBadges();
 });
 
 onSnapshot(collection(db, 'preorderProducts'), (snap) => {
@@ -324,6 +363,9 @@ onSnapshot(collection(db, 'products'), (snap) => {
   updateCartBar();
   renderProductDetailModal();
   renderBagModal();
+  renderPromoPage();
+  updateNavBadges();
+  checkSharedProductLink();
 });
 
 onAuthStateChanged(auth, (user) => {
@@ -335,7 +377,7 @@ onAuthStateChanged(auth, (user) => {
   state.orders = [];
   state.myOrders = [];
   state.members = [];
-  state.coupons = [];
+  state.coupons = state.isAdmin ? [...(state.publicCoupons || [])] : [];
   state.myChat = null;
   state.allChats = [];
   state.activeAdminChatUid = null;
@@ -351,6 +393,8 @@ onAuthStateChanged(auth, (user) => {
     renderStampWidgets();
     renderLeaderboardSidebar();
     renderProductDetailModal();
+    renderPromoPage();
+    updateNavBadges();
     syncBottomTabUI(state.activeBottomTab);
     return;
   }
@@ -366,6 +410,8 @@ onAuthStateChanged(auth, (user) => {
     window.app.renderProducts();
     renderProductDetailModal();
     renderBagModal();
+    renderPromoPage();
+    updateNavBadges();
     if (state.userProfile) renderProfileView();
 
     if (!state.userProfile && !state.isAdmin) {
@@ -381,6 +427,7 @@ onAuthStateChanged(auth, (user) => {
   state.unsubs.myChat = onSnapshot(doc(db, 'chats', state.user.uid), (snap) => {
     state.myChat = snap.exists() ? { id: snap.id, ...snap.data() } : { messages: [] };
     renderCustomerChat();
+    updateNavBadges();
   });
 
   const myQ = query(collection(db, 'orders'), where('userId', '==', state.user.uid));
@@ -392,21 +439,17 @@ onAuthStateChanged(auth, (user) => {
     renderMyOrders();
     renderCustomerTrashModal();
     renderProductDetailModal();
+    updateNavBadges();
   });
 
   if (state.isAdmin) {
     document.getElementById('admin-user-email').textContent = `แอดมิน: ${state.user.email}`;
+    renderAdminCoupons();
     state.unsubs.costs = onSnapshot(doc(db, 'settings', 'costs'), (snap) => {
       state.productCosts = snap.exists() ? snap.data() : {};
       renderAdminStock();
       renderAdminPreorderStock();
       renderAdminDashboard();
-    });
-    state.unsubs.coupons = onSnapshot(collection(db, 'coupons'), (snap) => {
-      state.coupons = snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-      renderAdminCoupons();
     });
     state.unsubs.allChats = onSnapshot(collection(db, 'chats'), (snap) => {
       state.allChats = snap.docs.map(d => ({ id: d.id, ...d.data() }));

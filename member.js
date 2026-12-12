@@ -169,6 +169,11 @@ function buildCustomerOrderCardHTML(o, isLargeActive = false) {
                 ❌ ยกเลิก / ขอคืนเงิน
               </button>`
             : ''}
+          ${canDeleteHistory && !o.isGiftRedeem
+            ? `<button type="button" onclick="app.buyAgainFromOrder('${o.id}')" class="text-xs px-2.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold">
+                🔁 สั่งซ้ำ
+              </button>`
+            : ''}
           ${canDeleteHistory
             ? `<button type="button" onclick="app.moveMyOrderToTrash('${o.id}')" class="text-xs px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium">
                 🗑️ ลบประวัติ

@@ -163,6 +163,25 @@ export function applySettingsToUI() {
   document.getElementById('set-stamp-discount').value = Math.max(0.01, roundMoney(s.stampRedeemDiscount || 15));
   const welcomeEl = document.getElementById('set-welcome-stamps');
   if (welcomeEl) welcomeEl.value = Math.max(0, Number(s.welcomeStamps || 0));
+  const chkInEn = document.getElementById('set-checkin-enabled');
+  if (chkInEn) chkInEn.checked = s.checkinEnabled !== false;
+  const chkInDays = document.getElementById('set-checkin-days');
+  if (chkInDays) chkInDays.value = Math.max(2, Math.min(14, Number(s.checkinTargetDays || 5)));
+
+  const cpBox = document.getElementById('admin-custom-promos-list');
+  if (cpBox) {
+    const cps = Array.isArray(s.customPromos) ? s.customPromos : [];
+    cpBox.innerHTML = cps.length
+      ? cps.map((c, idx) => `
+        <div class="flex items-center justify-between gap-2 bg-white border border-pink-200 rounded-xl p-2 text-xs">
+          <div class="min-w-0">
+            <p class="font-bold text-slate-900 truncate">${escapeHtml(c.icon || '✨')} ${escapeHtml(c.title)}</p>
+            ${c.desc ? `<p class="text-[11px] text-slate-500 truncate">${escapeHtml(c.desc)}</p>` : ''}
+          </div>
+          <button type="button" onclick="app.deleteCustomPromo(${idx})" class="shrink-0 px-2 py-1 rounded-lg bg-rose-50 text-rose-600 font-semibold">ลบ</button>
+        </div>`).join('')
+      : '<p class="text-[11px] text-slate-400">ยังไม่มีการ์ดโปรโมชันเพิ่มเติม</p>';
+  }
 
   document.getElementById('set-auto-cutoff').checked = !!s.autoCutoffEnabled;
   document.getElementById('set-open-time').value = s.openTime || '06:00';
@@ -879,6 +898,25 @@ export const adminManageActions = {
   removeAdImage() {
     state.adImageDraft = '';
     applyAdSettingsToUI();
+  },
+  async addCustomPromo() {
+    const titleEl = document.getElementById('new-custom-promo-title');
+    const descEl = document.getElementById('new-custom-promo-desc');
+    const title = (titleEl?.value || '').trim();
+    const desc = (descEl?.value || '').trim();
+    if (!title) return alert('กรุณากรอกชื่อโปรโมชันก่อนครับ');
+    const cur = Array.isArray(state.settings.customPromos) ? [...state.settings.customPromos] : [];
+    cur.push({ id: 'cp_' + Date.now(), icon: '✨', badge: 'โปรพิเศษ', title, desc, active: true });
+    await setDoc(doc(db, 'settings', 'shop'), { customPromos: cur }, { merge: true });
+    titleEl.value = '';
+    descEl.value = '';
+  },
+
+  async deleteCustomPromo(idx) {
+    const cur = Array.isArray(state.settings.customPromos) ? [...state.settings.customPromos] : [];
+    if (!cur[idx] || !confirm(`ลบโปรโมชัน "${cur[idx].title}"?`)) return;
+    cur.splice(idx, 1);
+    await setDoc(doc(db, 'settings', 'shop'), { customPromos: cur }, { merge: true });
   },
 
   openAdmin() {
@@ -1602,6 +1640,8 @@ export const adminManageActions = {
         stampRedeemTarget: Math.max(1, Number(document.getElementById('set-stamp-target').value || 10)),
         stampRedeemDiscount: Math.max(0.01, roundMoney(document.getElementById('set-stamp-discount').value || 15)),
         welcomeStamps: Math.max(0, Math.min(5, Number(document.getElementById('set-welcome-stamps')?.value || 0))),
+        checkinEnabled: !!document.getElementById('set-checkin-enabled')?.checked,
+        checkinTargetDays: Math.max(2, Math.min(14, Number(document.getElementById('set-checkin-days')?.value || 5))),
         autoCutoffEnabled: document.getElementById('set-auto-cutoff').checked,
         openTime: document.getElementById('set-open-time').value || '06:00',
         cutoffTime: document.getElementById('set-cutoff-time').value || '21:00',
