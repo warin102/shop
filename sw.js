@@ -1,4 +1,4 @@
-const CACHE_NAME = 'school-shop-v32';
+const CACHE_NAME = 'school-shop-v32-icon';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
